@@ -18,5 +18,8 @@
    "type": "image/png",
    "purpose": "any maskable"
   }
- ]
+ ],
+ "description": "Monke: a Gorilla Tag style VR game. Move with your hands.",
+ "id": "./",
+ "orientation": "landscape"
 }
