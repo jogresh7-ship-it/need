@@ -4629,8 +4629,11 @@ function buildFingers(S){
     if (ch.length) chains.push(ch);
   }
   if (!chains.length) return;
-  const h = wp(A.hd), dir = new THREE.Vector3(); chains.forEach(ch => dir.add(wp(ch[0]).sub(h))); dir.normalize();
-  const across = wp(chains[chains.length - 1][0]).sub(wp(chains[0][0]));
+  // fingers often start at the same point, so use the fingertips to find which way the palm faces
+  const tip = ch => wp(ch[ch.length - 1]);
+  const h = wp(A.hd), dir = new THREE.Vector3(); chains.forEach(ch => dir.add(tip(ch).sub(h))); dir.normalize();
+  let across = tip(chains[chains.length - 1]).sub(tip(chains[0]));
+  if (across.lengthSq() < 1e-10) across = new THREE.Vector3(1, 0, 0).applyQuaternion(A.hd.getWorldQuaternion(new THREE.Quaternion()));
   const n = new THREE.Vector3().crossVectors(dir, across).normalize();
   if (n.y > 0) n.negate();                                   // in the rest pose the palms face down
   A.palmLocal = n.applyQuaternion(A.hd.getWorldQuaternion(new THREE.Quaternion()).invert());
