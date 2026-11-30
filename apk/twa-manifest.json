@@ -29,7 +29,7 @@
   "enableSiteSettingsShortcut": false,
   "isChromeOSOnly": false,
   "isMetaQuest": true,
-  "horizonOSAppMode": "immersive",
+  "horizonOSAppMode": "2D",
   "fullScopeUrl": "https://jogresh7-ship-it.github.io/need/",
   "minSdkVersion": 23,
   "fingerprints": [],
