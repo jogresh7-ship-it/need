@@ -20,13 +20,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - uses: android-actions/setup-android@v3
       - name: Install Meta Quest Bubblewrap
         run: npm install --global @meta-quest/bubblewrap-cli
       - name: Tell Bubblewrap where Java and the Android SDK are
         run: |
           mkdir -p ~/.bubblewrap
-          echo "{\"jdkPath\":\"$JAVA_HOME\",\"androidSdkPath\":\"$ANDROID_SDK_ROOT\"}" > ~/.bubblewrap/config.json
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "{\"jdkPath\":\"$JAVA_HOME\",\"androidSdkPath\":\"$SDK\"}" > ~/.bubblewrap/config.json
           cat ~/.bubblewrap/config.json
       - name: Signing key (uses the KEYSTORE_BASE64 secret if you added one, otherwise makes a new key)
         working-directory: apk
