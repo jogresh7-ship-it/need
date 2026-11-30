@@ -28,6 +28,13 @@ jobs:
           SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           echo "{\"jdkPath\":\"$JAVA_HOME\",\"androidSdkPath\":\"$SDK\"}" > ~/.bubblewrap/config.json
           cat ~/.bubblewrap/config.json
+          # Bubblewrap looks for the old "tools" folder; point it at the new command-line tools
+          if [ ! -e "$SDK/tools/bin/sdkmanager" ]; then
+            LATEST=$(ls -d "$SDK"/cmdline-tools/latest "$SDK"/cmdline-tools/* 2>/dev/null | head -1)
+            sudo rm -rf "$SDK/tools"; sudo ln -s "$LATEST" "$SDK/tools"
+          fi
+          ls "$SDK" "$SDK/tools/bin" "$SDK/build-tools"
+          yes | "$SDK/tools/bin/sdkmanager" --licenses > /dev/null || true
       - name: Signing key (uses the KEYSTORE_BASE64 secret if you added one, otherwise makes a new key)
         working-directory: apk
         env:
