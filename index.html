@@ -6,7 +6,7 @@
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Monke Test Map - 3D Map Maker</title>
+<title>Monke - 3D Map Maker</title>
 <style>
   html,body{margin:0;height:100%;background:#111;color:#eee;font-family:system-ui,sans-serif;overflow:hidden}
   canvas{display:block;touch-action:none}
@@ -316,6 +316,30 @@
 </div>
 <div id="toolbar"></div>
 <div id="gameStart"><div style="font-size:34px;font-weight:700">Ready?</div><button id="gameStartBtn" style="font-size:22px;padding:14px 34px">▶ Play</button><button id="gameVRBtn" style="font-size:22px;padding:14px 34px;display:none">🥽 Play in VR</button><div style="font-size:13px;opacity:.8">WASD move · Shift run · Space jump · mouse look · Esc pause</div></div>
+<div id="loader" style="display:none">
+  <div class="ld-bg"></div>
+  <canvas id="ldChar" width="420" height="420"></canvas>
+  <div class="ld-box">
+    <div class="ld-title" id="ldTitle">MONKE</div>
+    <div class="ld-sub" id="ldSub">Loading the map...</div>
+    <div class="ld-bar"><div id="ldFill"></div></div>
+    <div class="ld-tip" id="ldTip">Tip: push the ground with your hands to move. Swing to jump!</div>
+    <div class="ld-go" id="ldGo" style="display:none">Tap anywhere or press the trigger to enter</div>
+  </div>
+</div>
+<style>
+#loader{position:fixed;inset:0;z-index:9;display:flex;align-items:flex-end;justify-content:center;color:#fff;font-family:var(--game-font,system-ui);cursor:pointer;overflow:hidden}
+#loader .ld-bg{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 40%,#1d3b2a00 0%,#0b1a12cc 55%,#050a07f2 100%)}
+#ldChar{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);width:min(56vh,80vw);height:min(56vh,80vw);filter:drop-shadow(0 18px 30px #000a)}
+#loader .ld-box{position:relative;margin-bottom:6vh;width:min(560px,86vw);text-align:center}
+.ld-title{font-size:clamp(42px,8vw,84px);font-weight:900;letter-spacing:.12em;text-shadow:0 4px 0 #2b5d22,0 8px 24px #000;color:#c8f56a}
+.ld-sub{margin:6px 0 12px;font-size:18px;opacity:.9}
+.ld-bar{height:18px;border-radius:12px;background:#ffffff1f;border:2px solid #ffffff55;overflow:hidden}
+#ldFill{height:100%;width:0%;background:linear-gradient(90deg,#6bd13a,#c8f56a);border-radius:10px;transition:width .25s}
+.ld-tip{margin-top:12px;font-size:14px;opacity:.75}
+.ld-go{margin-top:14px;font-size:22px;font-weight:800;color:#c8f56a;animation:ldp 1.1s ease-in-out infinite}
+@keyframes ldp{50%{opacity:.35;transform:scale(.97)}}
+</style>
 <div id="msg">Pick a piece on the left, then click the ground to place it.</div>
 <div id="cross"></div>
 <div id="gameUI" style="position:fixed;inset:0;pointer-events:none;z-index:4"></div>
@@ -2567,7 +2591,7 @@ function exitPlay(){
   camera.position.set(8, 7, 10); orbit.target.set(0, 0, 0); orbit.enabled = true; orbit.update();
   $('ui').style.display = ''; $('msg').style.display = ''; $('toolbar').style.display = '';
   $('cross').style.display = 'none'; $('exit').style.display = 'none';
-  if (window.GAME_DATA) $('gameStart').style.display = 'flex';
+  if (window.GAME_DATA){ $('loader').style.display = 'flex'; $('ldSub').textContent = 'Paused'; loaderStartMapView(); }
   tc.visible = true; grid.visible = true;
   leaves(items).forEach(o => { o.visible = true; });
   restoreEnv(); zoneList = []; caveList = []; terrainList = []; resetWater(); $('toast').style.display = 'none';
@@ -3492,11 +3516,16 @@ function serializeFull(){
   for (const [n, buf] of modelRaw) d.assets.models[n] = b64(buf);
   return JSON.stringify(d);
 }
-async function loadAny(text){
+async function loadAny(text, prog){
   const data = JSON.parse(text);
+  prog = prog || (() => {});
   if (data.assets){
-    for (const [n, t] of Object.entries(data.assets.tex || {})) if (!textures.has(n)) await registerTexture(n, unb64(t.b64), t.type, !window.GAME_DATA);
-    for (const [n, m] of Object.entries(data.assets.models || {})) if (!templates.has(n)) await registerModel(n, unb64(m), !window.GAME_DATA);
+    const tx = Object.entries(data.assets.tex || {}), md = Object.entries(data.assets.models || {}), tot = tx.length + md.length + 2;
+    let n = 0;
+    for (const [nm, t] of tx){ prog(n++ / tot, 'Loading textures (' + n + '/' + tx.length + ')'); if (!textures.has(nm)) await registerTexture(nm, unb64(t.b64), t.type, !window.GAME_DATA); }
+    for (const [nm, m] of md){ prog(n++ / tot, 'Loading your character...'); if (!templates.has(nm)) await registerModel(nm, unb64(m), !window.GAME_DATA); }
+    prog(n / tot, 'Building the world (trees, grass, water)...');
+    await new Promise(r => setTimeout(r, 60));
   }
   if (data.gfx) setGfx(data.gfx, true);
   fillArmSel(); $('armCol').value = gfx.armCol || '#3a3530'; $('armTint').checked = !!gfx.armTint; $('armBody').checked = !!gfx.armBody; avatarFor = '';
@@ -4202,7 +4231,7 @@ function vrShowUI(def){
   vrPanel.position.copy(vrHead).add(f.setLength(1.6)); vrPanel.lookAt(vrHead); vrPanel.visible = true;
 }
 renderer.xr.addEventListener('sessionstart', () => {
-  vrSetup(); $('gameStart').style.display = 'none'; if (!playing) enterPlay();
+  vrSetup(); $('gameStart').style.display = 'none'; loaderClose(); if (!playing) enterPlay();
   vrOn = true;
   avatarPlayStart();
   rig.position.set(camera.position.x, feetY, camera.position.z); rig.rotation.set(0, yaw, 0);
@@ -4380,6 +4409,7 @@ function buildAvatar(){
     const sh = (c0.R || c0.L) && (c0.R || c0.L).up.parent;
     if (!headB && sh && sh.parent && sh.parent.isBone) headB = sh.parent;
     arms = {sides, bones, head:headB, restHeadQ:headB ? headB.getWorldQuaternion(new THREE.Quaternion()) : null};
+    buildFingers('R'); buildFingers('L');
   } else avatar.userData.eye = new THREE.Vector3(0, 1.6, 0.1);
   avatar.userData.head = new THREE.Group(); avatar.userData.body = [];
   if (!body) return avatar;
@@ -4475,6 +4505,8 @@ function avatarVRTick(){
     const gq = h.grip.getWorldQuaternion(new THREE.Quaternion());
     const tgt = (h.touch ? h.anchor : h.real).clone().add(_hp2.set(0, 0, 0.07).applyQuaternion(gq));   // wrist sits a little behind the palm
     armIK(S, tgt, gq, bodyQ);
+    const gp = h.src.gamepad, bt = gp && gp.buttons;
+    curlFingers(S, Math.max(bt && bt[1] ? bt[1].value : 0, bt && bt[0] ? bt[0].value * 0.8 : 0, h.touch ? 0.25 : 0));
     h.ball.visible = false;
   }
 }
@@ -4530,6 +4562,95 @@ function unbakeFoliage(){
   bakedFoliage.trees.forEach(t => { t.visible = true; });
   for (const m of [bakedFoliage.lm, bakedFoliage.tm]){ scene.remove(m); m.geometry !== unitTrunk && m.geometry.dispose(); m.material.dispose(); m.dispose(); }
   bakedFoliage = null;
+}
+
+/* ---------- the game's loading screen: map behind, your character in front, then straight into VR ---------- */
+const LD_TIPS = ['Tip: push the ground with your hands to move. Swing to jump!', 'Tip: squeeze the grip to make a fist and grab things.', 'Tip: push off walls and trees to climb.', 'Tip: the right stick turns you around.'];
+let ldCharR = null, ldCharObj = null, ldReady = false;
+function loaderShow(){ $('loader').style.display = 'flex'; let i = 0; setInterval(() => { $('ldTip').textContent = LD_TIPS[++i % LD_TIPS.length]; }, 4000); }
+function loaderSet(f, text){ $('ldFill').style.width = Math.round(Math.max(0, Math.min(1, f)) * 100) + '%'; if (text) $('ldSub').textContent = text; }
+function loaderCharacter(){
+  const name = armModelName(); if (!name || ldCharR) return;
+  try {
+    ldCharR = new THREE.WebGLRenderer({canvas:$('ldChar'), alpha:true, antialias:true});
+    ldCharR.setPixelRatio(Math.min(devicePixelRatio, 2)); ldCharR.outputColorSpace = THREE.SRGBColorSpace;
+    const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(32, 1, 0.01, 100);
+    sc.add(new THREE.HemisphereLight(0xffffff, 0x445533, 2.2)); const dl = new THREE.DirectionalLight(0xfff2dd, 2.4); dl.position.set(2, 3, 4); sc.add(dl);
+    ldCharObj = SkeletonUtils.clone(templates.get(name));
+    const box = new THREE.Box3().setFromObject(ldCharObj), sz = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+    const k = 1.6 / Math.max(sz.x, sz.y, sz.z); ldCharObj.scale.setScalar(k); ldCharObj.position.copy(c).multiplyScalar(-k);
+    const piv = new THREE.Group(); piv.add(ldCharObj); sc.add(piv);
+    ldCharObj.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
+    cam.position.set(0, 0.25, 3.4); cam.lookAt(0, 0, 0);
+    const t0 = performance.now();
+    (function spin(){
+      if (!ldCharR) return;
+      requestAnimationFrame(spin);
+      const t = (performance.now() - t0) / 1000;
+      piv.rotation.y = Math.PI + Math.sin(t * 0.7) * 0.9; piv.position.y = Math.sin(t * 2.2) * 0.04;
+      ldCharR.render(sc, cam);
+    })();
+  } catch(e){ console.warn(e); }
+}
+function loaderClose(){
+  $('loader').style.display = 'none';
+  if (ldCharR){ ldCharR.dispose(); ldCharR = null; }
+  orbit.autoRotate = false;
+}
+function loaderStartMapView(){
+  // while waiting, slowly fly around the spawn so the map shows behind the loading screen
+  const sp = leaves(items).find(o => o.userData.kind === 'spawn');
+  const p = sp ? sp.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3();
+  orbit.target.copy(p).add(new THREE.Vector3(0, 2, 0)); camera.position.copy(p).add(new THREE.Vector3(14, 9, 14));
+  orbit.autoRotate = true; orbit.autoRotateSpeed = 0.6; orbit.update();
+}
+let xrOK = false;
+async function loaderFinish(){
+  ldReady = true;
+  loaderSet(1, 'Ready!');
+  try { xrOK = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-vr')); } catch(e){}
+  $('ldGo').textContent = xrOK ? 'Tap anywhere or press the trigger to enter' : 'Click anywhere to play';
+  $('ldGo').style.display = 'block';
+  if (xrOK){ try { vrBtn.click(); } catch(e){} }      // launched as a Quest app this goes straight in; in a browser it needs your tap
+}
+$('loader').addEventListener('click', () => {
+  if (!ldReady) return;
+  if (xrOK) vrBtn.click();
+  else { loaderClose(); enterPlay(); }
+});
+/* ---------- fingers: squeeze the grip (or trigger) and the hand closes ---------- */
+function buildFingers(S){
+  const A = arms && arms.sides[S]; if (!A) return;
+  const wp = b => b.getWorldPosition(new THREE.Vector3());
+  const chains = [];
+  for (const c of A.hd.children){
+    if (!c.isBone) continue;
+    const ch = []; let b = c; while (b && b.isBone){ ch.push(b); b = b.children.find(x => x.isBone); }
+    if (ch.length) chains.push(ch);
+  }
+  if (!chains.length) return;
+  const h = wp(A.hd), dir = new THREE.Vector3(); chains.forEach(ch => dir.add(wp(ch[0]).sub(h))); dir.normalize();
+  const across = wp(chains[chains.length - 1][0]).sub(wp(chains[0][0]));
+  const n = new THREE.Vector3().crossVectors(dir, across).normalize();
+  if (n.y > 0) n.negate();                                   // in the rest pose the palms face down
+  A.palmLocal = n.applyQuaternion(A.hd.getWorldQuaternion(new THREE.Quaternion()).invert());
+  A.fingers = chains;
+}
+const _cfqK = new THREE.Quaternion(), _cfaK = new THREE.Vector3(), _cfdK = new THREE.Vector3(), _cfpK = new THREE.Quaternion();
+function curlFingers(S, amt){
+  const A = arms && arms.sides[S]; if (!A || !A.fingers || amt < 0.02) return;
+  const palm = A.palmLocal.clone().applyQuaternion(A.hd.getWorldQuaternion(new THREE.Quaternion()));
+  const per = [0.75, 0.95, 0.8, 0.6];
+  for (const ch of A.fingers){
+    ch.forEach((b, i) => {
+      const next = ch[i + 1] || b.children.find(x => x.isBone);
+      if (next) _cfdK.copy(next.getWorldPosition(_cfaK)).sub(b.getWorldPosition(new THREE.Vector3())).normalize();
+      const ax = new THREE.Vector3().crossVectors(_cfdK, palm); if (ax.lengthSq() < 1e-6) return; ax.normalize();
+      _cfqK.setFromAxisAngle(ax, amt * (per[i] || 0.6));
+      const wq = b.getWorldQuaternion(new THREE.Quaternion()); b.parent.getWorldQuaternion(_cfpK);
+      b.quaternion.copy(_cfpK.invert().multiply(_cfqK.multiply(wq))); b.updateMatrixWorld(true);
+    });
+  }
 }
 
 var featReady = true;
@@ -4599,8 +4720,10 @@ showTab('build');
   renderLib(); renderTex();
   if (window.GAME_DATA){                       // a built game: no editor, just a Play button
     document.body.classList.add('gamemode');
-    try { await loadAny(window.GAME_DATA); } catch(e){ console.error(e); }
-    $('gameStart').style.display = 'flex';
+    loaderShow(); loaderSet(0.03, 'Loading the map...');
+    try { await loadAny(window.GAME_DATA, (f, t) => { loaderSet(0.05 + f * 0.9, t); if (f > 0.5) loaderCharacter(); }); } catch(e){ console.error(e); }
+    loaderCharacter(); loaderStartMapView();
+    await loaderFinish();
     return;
   }
   let saved = null;
