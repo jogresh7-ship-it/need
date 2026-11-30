@@ -2680,7 +2680,7 @@ function groundAt(x, z, fy){
 }
 
 function placeAtSpawn(){
-  if (typeof featReady !== 'undefined' && vrOn && rig){ rig.position.copy(spawnPos); vrVel.set(0, 0, 0); return; }
+  if (typeof featReady !== 'undefined' && vrOn && rig){ rig.position.copy(spawnPos); rig.position.y -= vrDrop(); vrVel.set(0, 0, 0); return; }
   camera.position.x = spawnPos.x; camera.position.z = spawnPos.z;
   feetY = spawnPos.y; vy = 0; yaw = spawnYaw; flying = spawnFly;
 }
@@ -3344,7 +3344,7 @@ const GFX_DEFAULT = {
   preset:'editor', exposure:1, sun:1.2, hemi:0.9, sunAz:53, sunEl:53, sunColor:'#ffffff', bg:'#15161a',
   shadows:false, shadowSize:2048, shadowRange:50, env:0, tone:'none', flat:false,
   sat:1, contrast:1, bright:1, vign:0, fogOn:true, fogNear:60, fogFar:160, scale:1, aniso:16,
-  sky:'none', cross:0, arms:'', armCol:'#3a3530', armTint:false, armBody:false,
+  sky:'none', cross:0, vrDrop:0.8, arms:'', armCol:'#3a3530', armTint:false, armBody:false,
   uiFont:'system', uiSize:13, uiBold:false, gameFont:'same', gameSize:16
 };
 const GFX_PRESETS = {
@@ -3384,6 +3384,8 @@ const GFX_SPEC = [
   ['fogFar','Fog ends at','range',10,1000,10],
   ['scale','Sharpness (low = pixelated)','range',0.2,1.5,0.05],
   ['aniso','Texture sharpness','select',[[1,'Off'],[4,'4x'],[8,'8x'],[16,'16x']]],
+  ['h', 'VR'],
+  ['vrDrop','How small you are in VR (higher = hands reach the ground more easily)','range',0,1.2,0.05],
   ['h', 'Fonts'],
   ['uiFont','Editor font','select',FONTS.map(f => [f[0], f[1]])],
   ['uiSize','Editor text size','range',11,20,1],
@@ -4053,7 +4055,7 @@ const actorOf = o => actors.find(a => a.o === o);
 function playerPos(){ return vrOn ? vrHead.clone() : new THREE.Vector3(camera.position.x, feetY + 1, camera.position.z); }
 const playerApi = {
   pos:() => playerPos(), respawn:() => placeAtSpawn(),
-  teleport:(x, y, z) => { if (vrOn){ rig.position.set(x, y, z); vrVel.set(0, 0, 0); } else { camera.position.x = x; camera.position.z = z; feetY = y; vy = 0; } },
+  teleport:(x, y, z) => { if (vrOn){ rig.position.set(x, y - vrDrop(), z); vrVel.set(0, 0, 0); } else { camera.position.x = x; camera.position.z = z; feetY = y; vy = 0; } },
   speed:k => { scriptSpeed = k; }, jump:v => { vy = v || 9; }, holding:() => held ? wrap(held.o) : null
 };
 let scriptSpeed = 1;
@@ -4190,6 +4192,7 @@ renderer.domElement.addEventListener('mousedown', e => { if (playing && locked &
 /* ---------- VR: Gorilla Tag style movement (you only move with your hands) ---------- */
 renderer.xr.enabled = true;
 let vrOn = false, rig = null, vrPanel = null;
+function vrDrop(){ return gfx.vrDrop === undefined ? 0.8 : +gfx.vrDrop; }
 const vrHead = new THREE.Vector3(), vrVel = new THREE.Vector3();
 const vrHands = [0, 1].map(i => ({i, grip:null, ctrl:null, ball:null, touch:false, anchor:new THREE.Vector3(), nrm:new THREE.Vector3(0, 1, 0), real:new THREE.Vector3(), prev:new THREE.Vector3()}));
 function vrSetup(){
@@ -4238,7 +4241,7 @@ renderer.xr.addEventListener('sessionstart', () => {
   vrSetup(); $('gameStart').style.display = 'none'; loaderClose(); if (!playing) enterPlay();
   vrOn = true;
   avatarPlayStart();
-  rig.position.set(camera.position.x, feetY, camera.position.z); rig.rotation.set(0, yaw, 0);
+  rig.position.set(camera.position.x, feetY - vrDrop(), camera.position.z); rig.rotation.set(0, yaw, 0);
   rig.add(camera); camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0);
   vrVel.set(0, 0, 0); vrHands.forEach(h => { h.touch = false; h.ball.visible = true; });
   try { document.exitPointerLock(); } catch(e){}
@@ -4299,8 +4302,9 @@ function vrTick(dt){
     rig.position.addScaledVector(vrVel, dt);
   }
   // keep the body above the ground
-  const g = groundAt(vrHead.x, vrHead.z, rig.position.y + 0.5);
-  if (g > -Infinity && rig.position.y < g){ rig.position.y = g; if (vrVel.y < 0) vrVel.y = 0; vrVel.x *= 0.9; vrVel.z *= 0.9; }
+  // you are a small monke: the real floor sits vrDrop() metres below the game's ground, so your hands reach it without crouching
+  const D = vrDrop(), g = groundAt(vrHead.x, vrHead.z, rig.position.y + D + 0.5);
+  if (g > -Infinity && rig.position.y + D < g){ rig.position.y = g - D; if (vrVel.y < 0) vrVel.y = 0; vrVel.x *= 0.9; vrVel.z *= 0.9; }
   if (rig.position.y < -80){ placeAtSpawn(); }
   // right stick turns 30 degrees
   const rs = vrHands[1].src && vrHands[1].src.gamepad;
@@ -4309,7 +4313,7 @@ function vrTick(dt){
     if (Math.abs(x) > 0.7 && vrTurnReady){ vrTurnReady = false; const a = -Math.sign(x) * Math.PI / 6; const pv = vrHead.clone(); rig.position.sub(pv).applyAxisAngle(_up, a).add(pv); rig.rotation.y += a; }
     if (Math.abs(x) < 0.3) vrTurnReady = true;
   }
-  feetY = rig.position.y;
+  feetY = rig.position.y + vrDrop();
   // zone effects, water and the like look at the camera position, so give them the real head position for a moment
   const keep = camera.position.clone(); camera.position.copy(vrHead); updateZones(dt); camera.position.copy(keep);
 }
@@ -4367,9 +4371,9 @@ function armChain(root, S){
 }
 function buildAvatar(){
   const name = armModelName();
-  if (avatar && avatarFor === name + '|' + gfx.armCol + '|' + gfx.armBody) return avatar;
+  if (avatar && avatarFor === name + '|' + gfx.armCol + '|' + gfx.armBody + '|' + vrDrop()) return avatar;
   if (avatar){ avatar.removeFromParent(); }
-  avatar = new THREE.Group(); avatarFor = name + '|' + gfx.armCol + '|' + gfx.armBody; armObj = null; arms = null;
+  avatar = new THREE.Group(); avatarFor = name + '|' + gfx.armCol + '|' + gfx.armBody + '|' + vrDrop(); armObj = null; arms = null;
   const col = new THREE.Color(gfx.armCol || '#3a3530');
   const body = !!gfx.armBody;
   if (name){
@@ -4398,7 +4402,7 @@ function buildAvatar(){
       avatar.userData.eye = fullBody ? new THREE.Vector3(chp.x, b2.max.y - H * 0.11, chp.z - H * 0.2) : new THREE.Vector3((b2.min.x + b2.max.x) / 2, b2.max.y + 0.06, b2.max.z - 0.06);
       if (fullBody){
         // a whole character is sized so its eyes are at your head height (about 1.3 m when leaning like a gorilla), so its long arms reach the floor
-        const f = 1.3 / Math.max(0.05, avatar.userData.eye.y - b2.min.y);
+        const f = (1.6 - vrDrop()) / Math.max(0.05, avatar.userData.eye.y - b2.min.y);
         armObj.scale.multiplyScalar(f); armObj.position.multiplyScalar(f); k *= f; avatar.userData.eye.multiplyScalar(f); avatar.updateMatrixWorld(true);
       }
     } else avatar.userData.eye = new THREE.Vector3((b2.min.x + b2.max.x) / 2, b2.max.y - H * 0.1, (b2.min.z + b2.max.z) / 2);
