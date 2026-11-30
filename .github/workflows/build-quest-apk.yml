@@ -1,0 +1,67 @@
+# Builds a Meta Quest APK of the game with Meta's Bubblewrap tool.
+# Run it from the Actions tab: "Build Quest APK" -> "Run workflow". The APK appears under "Artifacts" when it finishes.
+name: Build Quest APK
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version number (raise it each time you build a new APK, e.g. 2, 3, 4)"
+        required: true
+        default: "1"
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: android-actions/setup-android@v3
+      - name: Install Meta Quest Bubblewrap
+        run: npm install --global @meta-quest/bubblewrap-cli
+      - name: Tell Bubblewrap where Java and the Android SDK are
+        run: |
+          mkdir -p ~/.bubblewrap
+          echo "{\"jdkPath\":\"$JAVA_HOME\",\"androidSdkPath\":\"$ANDROID_SDK_ROOT\"}" > ~/.bubblewrap/config.json
+          cat ~/.bubblewrap/config.json
+      - name: Signing key (uses the KEYSTORE_BASE64 secret if you added one, otherwise makes a new key)
+        working-directory: apk
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android.keystore
+          else
+            keytool -genkeypair -v -keystore android.keystore -alias android -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass monkekey -keypass monkekey -dname "CN=Monke, O=Monke, C=US"
+          fi
+      - name: Set the version
+        working-directory: apk
+        run: |
+          python3 - <<PY
+          import json
+          m = json.load(open('twa-manifest.json'))
+          m['appVersionCode'] = int("${{ github.event.inputs.version }}")
+          m['appVersionName'] = "1.0.${{ github.event.inputs.version }}"
+          json.dump(m, open('twa-manifest.json', 'w'), indent=2)
+          PY
+      - name: Make the Android project
+        working-directory: apk
+        run: yes "" | bubblewrap update --skipVersionUpgrade
+      - name: Build the APK
+        working-directory: apk
+        env:
+          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'monkekey' }}
+          BUBBLEWRAP_KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'monkekey' }}
+        run: yes "" | bubblewrap build --skipPwaValidation
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: monke-quest-apk
+          path: |
+            apk/*.apk
+            apk/android.keystore
